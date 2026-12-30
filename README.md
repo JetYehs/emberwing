@@ -11,3 +11,7 @@ Pages (see `.github/workflows/pages.yml`). One-time setup: in the repo's
 To build locally, install Godot 4.8 with its export templates, then run
 `godot --headless --export-release "Web" build/web/index.html` and serve
 `build/web/` with any static web server.
+
+The web build renders the page canvas at CSS resolution (`allow_hidpi=false`)
+and lets the browser enlarge it with `image-rendering: pixelated`, so phones
+don't redraw millions of device pixels each frame for a 144×256 game.
