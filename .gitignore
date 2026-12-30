@@ -2,6 +2,3 @@
 .godot/
 /android/
 .DS_Store
-# Web export output; .gdignore keeps Godot from importing it into the project.
-build/*
-!build/.gdignore

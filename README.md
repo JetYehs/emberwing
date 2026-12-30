@@ -8,7 +8,6 @@
 
 [![Play in your browser](https://img.shields.io/badge/%E2%96%B6%20Play-in%20your%20browser-f59a2a?style=for-the-badge)](https://jetyehs.github.io/emberwing/)
 
-[![Deploy](https://github.com/JetYehs/emberwing/actions/workflows/pages.yml/badge.svg)](https://github.com/JetYehs/emberwing/actions/workflows/pages.yml)
 [![Godot 4.8](https://img.shields.io/badge/Godot-4.8-478cbf?logo=godotengine&logoColor=white)](https://godotengine.org)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
@@ -85,24 +84,37 @@ Install the Godot 4.8 export templates (**Editor → Manage Export Templates**),
 then export with the included **Web** preset:
 
 ```sh
-godot --headless --export-release "Web" build/web/index.html
+godot --headless --export-release "Web" docs/index.html
 ```
 
-Serve `build/web/` with any static web server, for example
-`python3 -m http.server -d build/web`, and open the address it prints. Opening
+Or, in the editor: **Project → Export… → Web → Export Project**, which writes
+to `docs/index.html` by default.
+
+To try it, serve `docs/` with any static web server, for example
+`python3 -m http.server -d docs`, and open the address it prints. Opening
 `index.html` directly from disk won't work, because browsers block WebAssembly
 loaded from `file://`.
 
 ## Deployment
 
-Every push to `main` builds the game and publishes it to GitHub Pages through
-[`.github/workflows/pages.yml`](.github/workflows/pages.yml). The workflow
-downloads Godot 4.8 and only the web export template it needs, exports the
-game, and deploys it. It caches the download, so later runs are faster.
+The game is served by GitHub Pages straight from the `docs/` folder on `main`,
+so **whatever is committed in `docs/` is what's live**. There's no build
+service in between.
+
+To publish a new version:
+
+1. Export the game to `docs/index.html` (see [Building for the web](#building-for-the-web)).
+2. Commit everything in `docs/` and push to `main`.
+
+GitHub Pages redeploys within a minute or two, at
+[jetyehs.github.io/emberwing](https://jetyehs.github.io/emberwing/).
 
 **One-time setup for a fork:** in **Settings → Pages**, set **Source** to
-**GitHub Actions**. The game is then served at
-`https://<your-username>.github.io/emberwing/`.
+**Deploy from a branch**, then pick branch **`main`** and folder **`/docs`**.
+
+`docs/` also holds `.nojekyll`, which tells Pages to serve the files as they
+are, and `.gdignore`, which keeps Godot from importing the exported files back
+into the project.
 
 The web export is tuned for static hosting and phones:
 
@@ -135,7 +147,8 @@ emberwing/
 │   └── lib/
 │       ├── rotsprite.gd    Pixel-art rotation
 │       └── pixel_font.gd   Bitmap text rendering
-├── docs/images/            README art
+├── docs/                   Exported web build, served by GitHub Pages
+│   └── images/             README art
 ├── export_presets.cfg      Web export preset
 └── project.godot
 ```
