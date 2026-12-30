@@ -1,0 +1,472 @@
+<!DOCTYPE html>
+<html lang="en">
+	<head>
+		<meta charset="utf-8">
+		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
+		<meta name="theme-color" content="#000000">
+		<title>$GODOT_PROJECT_NAME</title>
+		<style>
+html, body, #canvas {
+	margin: 0;
+	padding: 0;
+	border: 0;
+}
+
+body {
+	color: white;
+	background-color: black;
+	overflow: hidden;
+	touch-action: none;
+}
+
+#canvas {
+	display: block;
+}
+
+#canvas:focus {
+	outline: none;
+}
+
+/* Loading screen: the game's own scenery at 144x256, scaled up by whole
+   pixels exactly like the game, so it hands over without a jump. */
+#status {
+	position: absolute;
+	inset: 0;
+	background-color: black;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	z-index: 1;
+}
+
+#status-scene {
+	display: block;
+	image-rendering: crisp-edges;
+	image-rendering: pixelated;
+}
+
+#status-notice {
+	display: none;
+	position: absolute;
+	left: 1rem;
+	right: 1rem;
+	top: 50%;
+	transform: translateY(-50%);
+	max-width: 28rem;
+	margin: 0 auto;
+	padding: 1rem 1.25rem;
+	background-color: #3b2a5c;
+	border: 4px solid #1e1428;
+	box-shadow: inset 0 0 0 2px #ffc23a;
+	color: #fff1d6;
+	font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+	font-size: 0.9rem;
+	line-height: 1.4;
+	text-align: center;
+	white-space: pre-line;
+}
+		</style>
+		$GODOT_HEAD_INCLUDE
+	</head>
+	<body>
+		<canvas id="canvas">
+			Your browser does not support the canvas tag.
+		</canvas>
+
+		<noscript>
+			Your browser does not support JavaScript.
+		</noscript>
+
+		<div id="status">
+			<canvas id="status-scene" width="144" height="256"></canvas>
+			<div id="status-notice"></div>
+		</div>
+
+		<script>
+// The loading screen. It draws the game's title scene from the real art
+// (inlined by web/build_shell.py) and follows the same rules as the game:
+// 144x256, whole-pixel scaling, and movement in 3px jumps.
+const Loader = (function () {
+	const W = 144;
+	const H = 256;
+	const SKY_H = 224;
+	const STEP = 3;               // Config.SCROLL_STEP
+	const SPEED = 52;             // main.gd BASE_SPEED, px/s
+	const TITLE_Y = 8;            // menus.gd
+	const LIFT_TIME = 0.3;
+	const ROPE = '#c9a46a';
+	const OUTLINE = '#1e1428';
+	const WING_CYCLE = [0, 1, 2, 3, 4, 3, 2, 1];
+
+	const ART = {
+		sky: '%%assets/backgrounds/sky.png%%',
+		mountains: '%%assets/backgrounds/mountains.png%%',
+		castles: '%%assets/backgrounds/castles.png%%',
+		forest: '%%assets/backgrounds/forest.png%%',
+		cloud1: '%%assets/backgrounds/cloud_1.png%%',
+		cloud2: '%%assets/backgrounds/cloud_2.png%%',
+		cloud3: '%%assets/backgrounds/cloud_3.png%%',
+		ground: '%%assets/sprites/ground.png%%',
+		dragon: '%%assets/sprites/dragon.png%%',
+		banner: '%%assets/ui/banner_title.png%%',
+		fontBig: '%%assets/fonts/font_big.png%%',
+		fontSmall: '%%assets/fonts/font_small.png%%',
+	};
+	// sky.gd: [image, scroll factor] and [image, y, scroll factor, start x]
+	const LAYERS = [['mountains', 0.12], ['castles', 0.25], ['forest', 0.5]];
+	const CLOUDS = [['cloud1', 18, 0.08, 0], ['cloud2', 44, 0.14, 61], ['cloud3', 70, 0.05, 122]];
+	// pixel_font.gd
+	const CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!:.';
+	const FONTS = {
+		big: { img: 'fontBig', cw: 9, ch: 9, space: 3 },
+		small: { img: 'fontSmall', cw: 6, ch: 5, space: 2 },
+	};
+	const STYLES = {
+		title: { font: 'big', shadow: 2, colors: ['fff4b8', 'fff4b8', 'ffe066', 'ffe066', 'ffc23a', 'ffc23a', 'f59a2a', 'e8742a', 'e8742a'] },
+		small: { font: 'small', shadow: 0, colors: ['fff1d6'] },
+	};
+
+	const scene = document.getElementById('status-scene');
+	const ctx = scene.getContext('2d');
+	const img = {};
+	const glyphs = {};
+	const textCache = {};
+
+	let progress = 0;             // 0..1 of the download
+	let shown = 0;                // what the bar shows, catching up to progress
+	let phase = 'loading';        // loading, starting, done
+	let doneAt = 0;
+	let start = 0;
+	let onFinished = null;
+	let ready = false;
+
+	const snap = (v) => Math.floor(v / STEP) * STEP;
+	const mod = (a, n) => ((a % n) + n) % n;
+
+	function fit() {
+		const s = Math.max(1, Math.floor(Math.min(window.innerWidth / W, window.innerHeight / H)));
+		scene.style.width = (W * s) + 'px';
+		scene.style.height = (H * s) + 'px';
+	}
+
+	function readFont(name) {
+		const f = FONTS[name];
+		const im = img[f.img];
+		const c = document.createElement('canvas');
+		c.width = im.width;
+		c.height = im.height;
+		const g = c.getContext('2d');
+		g.drawImage(im, 0, 0);
+		const px = g.getImageData(0, 0, im.width, im.height).data;
+		const out = {};
+		for (let i = 0; i < CHARS.length; i++) {
+			const rows = [];
+			let width = 0;
+			for (let y = 0; y < f.ch; y++) {
+				const row = [];
+				for (let x = 0; x < f.cw; x++) {
+					const on = px[((y * im.width) + (i * f.cw) + x) * 4 + 3] > 127;
+					row.push(on);
+					if (on) {
+						width = Math.max(width, x + 1);
+					}
+				}
+				rows.push(row);
+			}
+			if (width > 0) {
+				out[CHARS[i]] = rows.map((r) => r.slice(0, width));
+			}
+		}
+		out[' '] = Array.from({ length: f.ch }, () => new Array(f.space).fill(false));
+		glyphs[name] = out;
+	}
+
+	// The same text rendering as pixel_font.gd: gradient fill by row, a 1px
+	// outline, and a drop shadow that extends the outline downwards.
+	function text(s, styleName) {
+		const key = styleName + '|' + s;
+		if (textCache[key]) {
+			return textCache[key];
+		}
+		const style = STYLES[styleName];
+		const font = glyphs[style.font];
+		const gh = FONTS[style.font].ch;
+		const line = [];
+		let tw = 0;
+		for (const ch of s.toUpperCase()) {
+			if (font[ch]) {
+				line.push(font[ch]);
+				tw += font[ch][0].length + 1;
+			}
+		}
+		tw = Math.max(tw - 1, 1);
+		const w = tw + 2;
+		const h = gh + 2 + style.shadow;
+		const lit = Array.from({ length: h }, () => new Array(w).fill(false));
+		let x0 = 1;
+		for (const g of line) {
+			for (let gy = 0; gy < gh; gy++) {
+				for (let gx = 0; gx < g[gy].length; gx++) {
+					if (g[gy][gx]) {
+						lit[gy + 1][x0 + gx] = true;
+					}
+				}
+			}
+			x0 += g[0].length + 1;
+		}
+		const near = (x, y) => {
+			for (let dy = -1 - style.shadow; dy <= 1; dy++) {
+				for (let dx = -1; dx <= 1; dx++) {
+					const nx = x + dx;
+					const ny = y + dy;
+					if (nx >= 0 && ny >= 0 && nx < w && ny < h && lit[ny][nx]) {
+						return true;
+					}
+				}
+			}
+			return false;
+		};
+		const c = document.createElement('canvas');
+		c.width = w;
+		c.height = h;
+		const g = c.getContext('2d');
+		for (let y = 0; y < h; y++) {
+			for (let x = 0; x < w; x++) {
+				if (lit[y][x]) {
+					g.fillStyle = '#' + style.colors[Math.min(Math.max(y - 1, 0), style.colors.length - 1)];
+				} else if (near(x, y)) {
+					g.fillStyle = OUTLINE;
+				} else {
+					continue;
+				}
+				g.fillRect(x, y, 1, 1);
+			}
+		}
+		textCache[key] = c;
+		return c;
+	}
+
+	function centered(s, style, cx, y) {
+		const t = text(s, style);
+		ctx.drawImage(t, cx - Math.floor(t.width / 2), y);
+	}
+
+	function drawTiled(im, offset, y) {
+		let x = -mod(snap(offset), im.width);
+		while (x < W) {
+			ctx.drawImage(im, x, y);
+			x += im.width;
+		}
+	}
+
+	function drawBanner(y) {
+		const b = img.banner;
+		const x = Math.floor(W / 2) - Math.floor(b.width / 2);
+		ctx.fillStyle = ROPE;
+		if (y > 0) {
+			for (const rx of [x + 6, x + b.width - 7]) {
+				ctx.fillRect(rx, 0, 1, y + 1);
+			}
+		}
+		ctx.drawImage(b, x, y);
+		centered('EMBERWING', 'title', Math.floor(W / 2), y + 12);
+	}
+
+	// The loading bar sits where the game later blinks TAP TO FLY.
+	function drawProgress(t) {
+		const bw = 84;
+		const bx = Math.floor((W - bw) / 2);
+		const by = 156;
+		const dots = '...'.slice(0, Math.floor(t * 3) % 4);
+		const label = phase === 'loading' ? 'LOADING' : 'STARTING';
+		const lt = text(label, 'small');
+		const dt = text('...', 'small');
+		const lx = Math.floor(W / 2) - Math.floor((lt.width + dt.width - 2) / 2);
+		ctx.drawImage(lt, lx, by - 10);
+		if (dots) {
+			ctx.drawImage(text(dots, 'small'), lx + lt.width - 1, by - 10);
+		}
+		ctx.fillStyle = OUTLINE;
+		ctx.fillRect(bx - 1, by - 1, bw + 2, 8);
+		ctx.fillStyle = '#3b2a5c';
+		ctx.fillRect(bx, by, bw, 6);
+		const fill = Math.round((bw - 2) * shown);
+		if (fill > 0) {
+			ctx.fillStyle = '#e8742a';
+			ctx.fillRect(bx + 1, by + 1, fill, 4);
+			ctx.fillStyle = '#ffc23a';
+			ctx.fillRect(bx + 1, by + 1, fill, 2);
+			ctx.fillStyle = '#fff4b8';
+			ctx.fillRect(bx + 1, by + 1, fill, 1);
+		}
+	}
+
+	function frame(now) {
+		if (!start) {
+			start = now;
+		}
+		const t = (now - start) / 1000;
+		shown += (progress - shown) * 0.15;
+		if (progress - shown < 0.002) {
+			shown = progress;
+		}
+		const scroll = t * SPEED;
+
+		ctx.clearRect(0, 0, W, H);
+		ctx.drawImage(img.sky, 0, 0);
+		for (const [name, cy, factor, x0] of CLOUDS) {
+			const c = img[name];
+			const span = W + c.width + 20;
+			ctx.drawImage(c, mod(x0 - snap(scroll * factor), span) - c.width, cy);
+		}
+		for (const [name, factor] of LAYERS) {
+			drawTiled(img[name], scroll * factor, 0);
+		}
+		drawTiled(img.ground, scroll, SKY_H);
+
+		// dragon.gd HOVER: a gentle bob, slow wing beat and an occasional blink.
+		const floorY = SKY_H - 9;
+		const y = SKY_H * 0.42 + Math.sin(t * 3) * 4;
+		const shownY = floorY - snap(floorY - y);
+		const f = mod(t, 3.2) < 0.14 ? 5 : WING_CYCLE[Math.floor(t * 10) % WING_CYCLE.length];
+		ctx.drawImage(img.dragon, f * 24, 0, 24, 20, 40 - 12, Math.round(shownY) - 10, 24, 20);
+
+		if (phase === 'done') {
+			// Pull the banner up, as the game does when a run starts, and hand
+			// over to the game, which drops its own banner back in.
+			const k = Math.min((now - doneAt) / 1000 / LIFT_TIME, 1);
+			drawBanner(Math.round(TITLE_Y + (-img.banner.height - 4 - TITLE_Y) * k * k));
+			if (k >= 1) {
+				onFinished();
+				return;
+			}
+		} else {
+			drawBanner(TITLE_Y);
+			drawProgress(t);
+		}
+		requestAnimationFrame(frame);
+	}
+
+	function load() {
+		return Promise.all(Object.entries(ART).map(([name, src]) => new Promise((resolve, reject) => {
+			const im = new Image();
+			im.onload = () => resolve([name, im]);
+			im.onerror = reject;
+			im.src = src;
+		}))).then((loaded) => {
+			for (const [name, im] of loaded) {
+				img[name] = im;
+			}
+			readFont('big');
+			readFont('small');
+			ctx.imageSmoothingEnabled = false;
+			fit();
+			window.addEventListener('resize', fit);
+			ready = true;
+			requestAnimationFrame(frame);
+		});
+	}
+
+	return {
+		start: () => load().catch((err) => console.error('Loading screen art failed:', err)),
+		setProgress(current, total) {
+			if (current > 0 && total > 0) {
+				progress = Math.min(current / total, 1);
+				if (progress >= 1 && phase === 'loading') {
+					phase = 'starting';
+				}
+			}
+		},
+		// Calls back once the banner has lifted away (at once if the
+		// loading screen never got to draw).
+		finish(callback) {
+			if (!ready) {
+				callback();
+				return;
+			}
+			progress = 1;
+			shown = 1;
+			phase = 'done';
+			doneAt = performance.now();
+			onFinished = callback;
+		},
+	};
+}());
+Loader.start();
+		</script>
+
+		<script src="$GODOT_URL"></script>
+		<script>
+const GODOT_CONFIG = $GODOT_CONFIG;
+const GODOT_THREADS_ENABLED = $GODOT_THREADS_ENABLED;
+const engine = new Engine(GODOT_CONFIG);
+
+(function () {
+	const statusOverlay = document.getElementById('status');
+	const statusNotice = document.getElementById('status-notice');
+
+	let initializing = true;
+
+	function displayFailureNotice(err) {
+		console.error(err);
+		if (err instanceof Error) {
+			statusNotice.textContent = err.message;
+		} else if (typeof err === 'string') {
+			statusNotice.textContent = err;
+		} else {
+			statusNotice.textContent = 'An unknown error occurred.';
+		}
+		statusNotice.style.display = 'block';
+		initializing = false;
+	}
+
+	const missing = Engine.getMissingFeatures({
+		threads: GODOT_THREADS_ENABLED,
+	});
+
+	if (missing.length !== 0) {
+		if (GODOT_CONFIG['serviceWorker'] && GODOT_CONFIG['ensureCrossOriginIsolationHeaders'] && 'serviceWorker' in navigator) {
+			let serviceWorkerRegistrationPromise;
+			try {
+				serviceWorkerRegistrationPromise = navigator.serviceWorker.getRegistration();
+			} catch (err) {
+				serviceWorkerRegistrationPromise = Promise.reject(new Error('Service worker registration failed.'));
+			}
+			// There's a chance that installing the service worker would fix the issue
+			Promise.race([
+				serviceWorkerRegistrationPromise.then((registration) => {
+					if (registration != null) {
+						return Promise.reject(new Error('Service worker already exists.'));
+					}
+					return registration;
+				}).then(() => engine.installServiceWorker()),
+				// For some reason, `getRegistration()` can stall
+				new Promise((resolve) => {
+					setTimeout(() => resolve(), 2000);
+				}),
+			]).then(() => {
+				// Reload if there was no error.
+				window.location.reload();
+			}).catch((err) => {
+				console.error('Error while registering service worker:', err);
+			});
+		} else {
+			// Display the message as usual
+			const missingMsg = 'Error\nThe following features required to run Godot projects on the Web are missing:\n';
+			displayFailureNotice(missingMsg + missing.join('\n'));
+		}
+	} else {
+		engine.startGame({
+			'onProgress': function (current, total) {
+				Loader.setProgress(current, total);
+			},
+		}).then(() => {
+			if (initializing) {
+				Loader.finish(() => statusOverlay.remove());
+			}
+		}, displayFailureNotice);
+	}
+}());
+		</script>
+	</body>
+</html>

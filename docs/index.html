@@ -3,6 +3,7 @@
 	<head>
 		<meta charset="utf-8">
 		<meta name="viewport" content="width=device-width, user-scalable=no, initial-scale=1.0">
+		<meta name="theme-color" content="#000000">
 		<title>Emberwing</title>
 		<style>
 html, body, #canvas {
@@ -26,68 +27,43 @@ body {
 	outline: none;
 }
 
-#status, #status-splash, #status-progress {
-	position: absolute;
-	left: 0;
-	right: 0;
-}
-
-#status, #status-splash {
-	top: 0;
-	bottom: 0;
-}
-
+/* Loading screen: the game's own scenery at 144x256, scaled up by whole
+   pixels exactly like the game, so it hands over without a jump. */
 #status {
-	background-color: #242424;
+	position: absolute;
+	inset: 0;
+	background-color: black;
 	display: flex;
-	flex-direction: column;
-	justify-content: center;
 	align-items: center;
-	visibility: hidden;
+	justify-content: center;
+	z-index: 1;
 }
 
-#status-splash {
-	max-height: 100%;
-	max-width: 100%;
-	margin: auto;
-}
-
-#status-splash.show-image--false {
-	display: none;
-}
-
-#status-splash.fullsize--true {
-	height: 100%;
-	width: 100%;
-	object-fit: contain;
-}
-
-#status-splash.use-filter--false {
+#status-scene {
+	display: block;
+	image-rendering: crisp-edges;
 	image-rendering: pixelated;
 }
 
-#status-progress, #status-notice {
-	display: none;
-}
-
-#status-progress {
-	bottom: 10%;
-	width: 50%;
-	margin: 0 auto;
-}
-
 #status-notice {
-	background-color: #5b3943;
-	border-radius: 0.5rem;
-	border: 1px solid #9b3943;
-	color: #e0e0e0;
-	font-family: 'Noto Sans', 'Droid Sans', Arial, sans-serif;
-	line-height: 1.3;
-	margin: 0 2rem;
-	overflow: hidden;
-	padding: 1rem;
+	display: none;
+	position: absolute;
+	left: 1rem;
+	right: 1rem;
+	top: 50%;
+	transform: translateY(-50%);
+	max-width: 28rem;
+	margin: 0 auto;
+	padding: 1rem 1.25rem;
+	background-color: #3b2a5c;
+	border: 4px solid #1e1428;
+	box-shadow: inset 0 0 0 2px #ffc23a;
+	color: #fff1d6;
+	font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
+	font-size: 0.9rem;
+	line-height: 1.4;
 	text-align: center;
-	z-index: 1;
+	white-space: pre-line;
 }
 		</style>
 		<link id="-gd-engine-icon" rel="icon" type="image/png" href="index.icon.png" />
@@ -104,61 +80,345 @@ body {
 		</noscript>
 
 		<div id="status">
-			<img id="status-splash" class="show-image--true fullsize--true use-filter--true" src="index.png" alt="">
-			<progress id="status-progress"></progress>
+			<canvas id="status-scene" width="144" height="256"></canvas>
 			<div id="status-notice"></div>
 		</div>
 
+		<script>
+// The loading screen. It draws the game's title scene from the real art
+// (inlined by web/build_shell.py) and follows the same rules as the game:
+// 144x256, whole-pixel scaling, and movement in 3px jumps.
+const Loader = (function () {
+	const W = 144;
+	const H = 256;
+	const SKY_H = 224;
+	const STEP = 3;               // Config.SCROLL_STEP
+	const SPEED = 52;             // main.gd BASE_SPEED, px/s
+	const TITLE_Y = 8;            // menus.gd
+	const LIFT_TIME = 0.3;
+	const ROPE = '#c9a46a';
+	const OUTLINE = '#1e1428';
+	const WING_CYCLE = [0, 1, 2, 3, 4, 3, 2, 1];
+
+	const ART = {
+		sky: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAJAAAADgCAYAAADsZO95AAAAAXNSR0IArs4c6QAABK5JREFUeJzt3L9uXEUYxuFvj1CKKJbcJUoiJdSExDVF2kipKREXQJGICsRNRG65Emjp6EyUCwAJUNJFCqQAKaFaZFv7z/PuOWccPU/zFfZ6dzU/zxzb61188vHn7wsaDXM/AC43AREREBEBEREQEQERERARAREREBEBEREQEQERERARAREREBEBEREQEQERERARAREREBEBEREQEQERERARAREREBEBEREQkeHOtZtVVWWaLXP47a8/6861m2WaLXPx+NMn3h+IZq6BiAiIiICICIiIgIgIiIiAiAiIiICICIiIgIgIiIiAiAiIiICICIiIgIgIiIiAiAiIiICICIiIgIgIiIiAiAiIiICICIiIgIgMRwdXq6rKNFvmcPLmbR0dXC3TbJmL7z771vsD0cw1EBEBEREQEQERERARAREREBEBEREQEQERERARAREREBEBEREQEQERERARAREREBEBEREQEQERERARAREREBEBEREQEQERERCR4eHh26qqMs2WOfz0+mo9PHxbptkyFz88fuL9gWjmGoiIgIgIiIiAiAiIiICICIiIgIgIiIiAiAiIiICICIiIgIgIiIiAiAiIiICICIiIgIgIqAOPnt0+My8TAU3sfCyPnt2uH7/+/cxc9Xm98m89E1gXyS5O365HdqCRrdtZLnL7VbMXAhrBWIvesoONTUB7NvYi9xaRgPZoqsXt6Tj7aO4H8KG4cDw37m/++MvnF7rfufgpbA92jmdbNOvsENNcEQ1Hd19XVZXZNneK58b99niWt99ief9TP//h5NfDOrr7usy2uVM8+7AlwuXjmPr5L15+9aUjLHD96b31H9xXPOetOdJeHb+o60/v1avjF+Pc7wp+CgvMEs+Grz11PFUCarZxscaMZ4uNUY9AQI2Wx8VsNkQ65eMSUKO1izTj7rPkGqhzc1xrrLThWmgqAmow+/G1xZSPT0ANujq+VtznlDukgBp0cXxtYQfqWM/H15IdqFPdXEBvYQfqVO8X0Et2oE7Zgc4S0AXZgc4SUIOudqA1f5m3A3Vs7eLs+DLUKdiBOtbVDrSC30R3rpsL6Q3Hlx2oYxu/wzs4xvw1/hLYuEhTRLTlZa1TEVBgtmPMa6I/DBsXa4ajzGuiL5mt3/H7jujl841fc44d0b/17MFO1xzpa4W2xDjXcWoH2oOdFm/L7pHcbs4/r9iB9ujCi7huV7pAaHNcOJ8moD2bcieYO54qR9jeLRdz7EXtIZ4qAY1irMU9H+fc8VQJaDTnI0oXu5cd57zh4OhdVVWZ+5+vjl/8P1tiOv35y9v38LxOz+HNyVAHR+/KHHdui2nVPB3Ncs79PM7Pxd/ff+GnMJq5BiIiICICIiIgIgIiIiAiAiIiICICIiIgIgIiIiAiAiIiICICIiIgIgIiIiAiAiIiICICIiIgIgIiIiAiAiIiICICIiIgIgIiMlx5cKuqqkyzZQ7//PJHXXlwq0yzZS7+/fkb7w9EM9dARAREREBEBEREQEQERERARAREREBEBEREQEQERERARAREREBEBEREQEQERERARAREREBEBEREQEQERERARAREREBEBEREQEQERERARP4DQ6lKuano9eoAAAAASUVORK5CYII=',
+		mountains: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASAAAADgCAYAAACjHLuAAAAAAXNSR0IArs4c6QAABGxJREFUeJzt3dGx2jAQBVC/N+mLguiAAtJBCkpl5IsMITY2tuRdSef8ZSbDk7XLtWSMmSYAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAACAUX1FDwBKul5u9+d///r9U48npjh04zV8HoRQXgpDF5bC50EI5fQdPQA4ai18yMtZgaZ9Ej5WQflYAQFhnBFo1p6tl1VQLlZANMl1nz4IICCM5SjNObr6sQ3L40f0AEpxB+wYbL360sWb9F1TCqI+lA4efZHDYhFaWVFsacysY2ddrRWPnshhtgitfKfGTWh9OmubpSfi/fcp2Lvit7z/bnnsI1GnsfwTQFuKn6VB9owjy9iZpz7j2XUfUMuNcr3c7i2Pv1cRNdEH8f7ugWvd1l7jYnbtxnFt4FyRQaDWsQ4F0DQtF7Dm81lcpOxL9EpEneMc/irG65Zm6xZnb9NFNytlqefYvqapnSVwxDidHevKEkDqHCP8y6hZGnBJ9vG1LNPcZhrLSL4zTHxLH/8D5YSvgB4y3wAZ/fd7lHFOM46pd2kCaJrmG0BTcCb9dq6vjBP+uCCYbWwuVJaRra7vqHk918vtnvJ5QC01KH177kVhVF6qLRhk5ms85TzmUQB9QPMd18Mc9nAMWaTcgkF218vtXnJL1soDAEtLeRE6u1Gao7Qee+1oL4z4m/bPx2wLBgccCdURb8B9PR4BxCl6eyM96/nYahNAO2RvuMenNT61yeuTuvRSw7njcA1op6x785I/KFDqtUbpsa3zUvrZW62YO24roI6sfZ+u1Fl3lED5VO15aXnel8YugHbK1gxbx7P2/0o/UC7bPEUbcT7eHbMAGtBSQ3z65hjxzbSm9sqxtTlfG69rQAdl2JdH13Dvc8F79zwvI/609JZjFkAHZWiELDWs+YZjXob+m7O1/gLooOgGUD+WRPXmJz0pgAqIDCH1Y81Z/bmnF12EbpjwYYsz+mTv3xBAMICaIXTktQVQAX7XnFEd7UMBBIMofdIq8XoCqJAzVyRWP/RCAMFASp28Sr2OACoo86cNUErJHhRAhQkIssvUox5KX8HSA8vnCv/JTWKZGocxle5Bd0InsRZE6kRpJR9St5ctWBLvnsMjfMigRh8KoGReg0j4UEuG3nINKKkMzQEPtfrRCggGFn2iE0AwuC3PCa/1twUQsKj2CkkAAbNBc8b2zH1AQBgrICCMAALCCCAgjAACwgggIIwAAsIIICCMAALCCCAgjAACwgggIIwAAsIIICCMAALCCCAgjAACwgggIIwAAsIIICCMAALCCCAgjAACwgggIIwAAsIIICCMAALCCCAgjAACwgggIIwAAsIIICCMAALCCCAgjAACwvwB2pDyh5kPa2kAAAAASUVORK5CYII=',
+		castles: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASAAAADgCAYAAACjHLuAAAAAAXNSR0IArs4c6QAAAidJREFUeJzt3MFtwkAARFGTfmiEOiiLOmiEgsgpEkLRkFiG2YX3br7Zc/j2wfayAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAD832F/vB72x+va43dnn8w+mX2yr/YJAJ9LgICa3drHvfPltNv6ZEZkn8w+mX0yT0BAjQABNQIE1AgQUCNAQI0AATUCBNQIEFAjQECNAAE1AgTUbBagT/qFwBr2yeyTves+qz9GXWPGD+zsk9kns0/20gDdm2Gw1j4zbLMs3TvzDBvZJ6sG6NaoY9kns09mn2yYAP2mOdrIu/ywT2afbIR9hg7QrWePNcsOyTM3ss9js2/U2GeaAN3bYqxZr/0v7JPZJ3vVPtMG6JHz5fS217YF+2T2ybbax8hAjTehgRoBAmoECKgRIKBGgIAaAQJqBAioESCgRoCAGgECagQIqBEgoEaAgBoBAmoECKgRIKBGgIAaAQJqBAioESCgRoCAGgECagQIqBEgoEaAgBoBAmoECKgRIKBGgICab8KfzEp778kNAAAAAElFTkSuQmCC',
+		forest: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAASAAAADgCAYAAACjHLuAAAAAAXNSR0IArs4c6QAAAiZJREFUeJzt2cGRgkAQBVDYRIzAPAzZPIzASNwTVcoCM0A7veJ7R2jKQX/1NNh1AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAwEbn0+VxPl0ee2v4TvLz+fotFw0/6O1+nb2+VDMOxVRdTU3UemhHfhj8TB2s3THm6p6Pv3v3qfmsvffDOvJDrT8NqGakXXt+fKxlTfR5lsmP/KzxMk6WRta5L3eoK335t/u1b1lTs+ZB5Lh+VHsfi+RHfrru9d778cmxyHC0JGTrfEJzaUl+1tman8l3QEsX7q1rJXrdteN67fuLqH9wImpKa97yqPKuulbkp75mT36qdqdvVtoJnzt+5E7YqqZmzaX7l5958rOcH+FpJHqkP9ojD8uOmp/iIxgxIkb64VztOByxHv6Ho+bHLgikMQEBaTQgII0GBKTRgIA0GhCQRgMC0mhAQBoNCEijAQFpNCAgjQYEpPkFKE/WWS4D5xwAAAAASUVORK5CYII=',
+		cloud1: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACIAAAAMCAYAAAAH4W+EAAAAAXNSR0IArs4c6QAAAG9JREFUOI1jYBgkgBGb4P+X1/6jKBLXwqqOZg5BdwCGYiQHEVJLSD9OhxBrMKO4FiM5jiDkIIp8SE3HMA2EI7ABpoGyGN3zLAwMDAxfD2yhu0N4wsswo2YwALirvqzsols6QQ8NBoYBCBFsjhhUAAAbSiepEL52EwAAAABJRU5ErkJggg==',
+		cloud2: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABgAAAAJCAYAAAAo/ezGAAAAAXNSR0IArs4c6QAAAEpJREFUKJFjYKAxYCSk4P/La/8xNIlrEdSH0wJsBhJlEA5LUQTJNRyfJUzUMhwXYIExvh7YQgvzET7gCS8jOuLIsgDdElpZSHUAAFBmFMLPOp+gAAAAAElFTkSuQmCC',
+		cloud3: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAACgAAAAOCAYAAABdC15GAAAAAXNSR0IArs4c6QAAAI5JREFUSIljYBjkgHGgHfD/5bX/yHxGcS0UN+F0ILpGbJopdQw+ALMLq4WEDCLVoaQ4DN0eDIuINYxYR5LrOBhgItcwSi0mFjARVkI+oIYn4A6kV4iQClhgjK8HtlDdcGqYSdMopgaAO5AnvGzAC210wBNexjhoQxAWYBih9mVlF1GZhdgQJ9Y8Us0dNAAAbNA6JzfDYagAAAAASUVORK5CYII=',
+		ground: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAABAAAAAgCAYAAAAbifjMAAAAAXNSR0IArs4c6QAAALBJREFUSIljlBPR+M9AAWBxnK/EwMDAwGCgrMBw4e4DrIrQ5ZD5jPGbvShyARMlmhkYGBhY7h7/wKBsKcBw9/gHuCApfMYoYwPKAlFBnIsS/ZSHAf0NePDyG8ODl9/IN8DBXIkBOdwIGoBu44MHL1DkCRqAbiM6IOwCNBtJNoAQGEIGoMcGyQbgig2cBhCKf4IGEIp/wi7AE//IriMrFpBdR5YByK4bQglpmBkwuNIBANteVIvUpA0KAAAAAElFTkSuQmCC',
+		dragon: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAKgAAAAUCAYAAAAZQ3a6AAAAAXNSR0IArs4c6QAAA5tJREFUaIHtmr9u01AUxr9EPEHiOYgpQV1YMsGAhPDA0Fdgi3iBDBQxIbLkDbLxCgwdXFWqUCshZUFCEe1UtQMSkhPeIGZIj3t8fH19fe2b1MHflNzGv3N9vnP/2QUaNaqjet4g6nmDaNf9qKv+3nyLVJ/rwn8oavMvsihnfjuzUOtugEs+5YvnrsrB7pqPB5T/R7JhMfFwcJQsUgAYBZu22/CypUpKzxtEt+Fly6Rz/DrVNWX5pvFd8HveIAqGXfx59x7BsAsA8Wd/Xj6Gaz4qyE+V/rbkhYuJF38/OAoBVqQAMArWcWKk/PlS2SHZGSQKf524ETKgKN9Uu+RXEWOX/F3425Y/ujhbxZ8XEw+LiRcHyVMw7GqXGuLxjs/8tnYrUYRfVmX5quT3j8/RPz6HP1+WjuGanycX/lK//flSyU8U6G142RoF60SRUuBRsFbOnkUSRFxe+PxG6HpbPomSIX+3a4MfiorkR6pqfzdbk2XcLvmpPSgP9vxlJ/6+2ZuG2s7rtCn+QTTDPZdGWxkuKXuJ2W6xnVxHeP3kfpW6evMCUBizbb5tfmjg5sWw9ZeKkxcpV+Z+gm6AFykFy0tG1l5FxyX22OskDDDl8/0zT4jcP9vyVSLT+W+pTeaIG130sCH5qnvI428jPy78zZxBR8EaM78dT9s8oBzFMDSARhkAzJDmAsA0XAEobgDYrK866OHOjFFgz+ei5ZCuo2KilebkejMx8ThFDi+Sz2NMwxWmIVJm5/Fd58eFv5k3pDuVBcNuyoCip0f5vBXiCYENP28Eg60AZfqvKh4y/eJslfmko8jMTHx++oVYNlWztI6/rfygQn8zl/isBEGzF7E1wIRtyicWX7q4GbotiimfFyefjXhxPv74LG6/+fTDip9VnBTn6usrKz4c5kd1D2X8TS3xWQmSYJUBJlLxVR235RPLD5asIUz8zZbP+y4LE2yG4GyK1T88NS5O2QZNcRbhk1zlBw78TRRoVoJ0cFRggCs+jd6q+Lgb5bJYSFWc1Gl/T2+GIIqzjFznx4W/qRlUJqiqxyP7wCdD+cHChP/9529j/hSDCEg+3oMYDHz2LMJHDfOfKFCZIFO4rQF140P8L8LY68SbfdI0XAGHp/jy+SkA4O2HX/F1xe7hXjQgxl4H03CFviW/jvnXvlcde+mT3uYxAawN2Ae+Lqbqmagtm19fJX8f8698l2ry/vx/4dddTf4bNWrUaN/0D8+Vm9E2l8/nAAAAAElFTkSuQmCC',
+		banner: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHgAAABCCAYAAACchRIZAAAAAXNSR0IArs4c6QAAAmpJREFUeJztnT1LA0EURd9KGkFsTB3BKq0g9rEUxdZKf4GFvaW9hb9AK1uJpEz6IAQbsQqYykKbEBBsYrVhdrI7+zk7s5d7umQ2yyOHm32veQk67e5SFGbfH4GQxqL7DDrt7vJzdCAiIru9V1d1kQpRfbZERMaDyerw5qTjrjJSmtuXWcRnS7/gbfpVd03EImuC++9/biohVgj0h7KIyN7WkZtqSCmmi+Haey29aw6Fj/rzGksjZemdbovETEFrP9Eq6sOa+Mvh8X7imVGwiMjD87XxfP77k6uY7c2dXNfz/mYuz+6M5xu57kYaBwWDQ8HgUDA4FAwOBYNDweBQMDgUDA4Fg0PB4FAwOBQMDgWDQ8HgUDA4FAwOBYNDweBQMDgUDA4Fg0PB4FAwOBQMDgWDQ8HgUDA4FAwOBYNDweBQMDgUDA4Fg0PB4FAwOBQMTuqWnaaStn1G5/7pwlotLoESfHX+GHlt2h+lMh5MIp9Fkt1owbpQiZEaboBLYtSfRz6jy5aGC2+c4CwpjZOq73EM93Gq1+qyJUZ42mI43/BecJmUqlJjNtmvlrDGyZaEdOvPdt+FeylY/xKLptT09wTaWWTjbp50q7X6KNsLwXEdb0UpzQRyup0JriOlRbGRbleNWq2C0xokmyktSlXpdjWGWRVctEGqI6VFKZvuusewygVXMcb4JNRE3nS7GMNKC7Y4xjSOpHS7bNQKCfa5QfIFX8awTIJdjzFNx+UYlio4vClTWh020p2EUTBTap8q0m0iNcFMab0USbeJRMG6WKa0foqkWydRMFPqH1nSrRMreLoYUqjnmNKt8g/a0XfqQGkMtwAAAABJRU5ErkJggg==',
+		fontBig: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAV8AAAAJCAYAAACVFS/fAAAAAXNSR0IArs4c6QAAAiVJREFUaIHlWEmOwzAMi4v+/8uZU2YCwZJJiXJaDE9FI1O7vIzjOI7zPM/DYIwxrt+z71YGkUN4VDKMPTNuxmYLhDfSxXLb/1n9nl+VOD9dP2yc0Vywca7UmLdu9s2zMfru8azyGfmgyDtbFygPoyvqQRVenmNRQcxkEHmER4UOTiWq9iGxj3R0531n/fwHzOKD/lddg8pkoOJF/Mr6PlujsPt9/eg6fe7iqcgg65U74t3nCh/aNJGOjrx31U9HLhS4Yrza7DwZ5IRmZauDJOJBT56srqwMYw9zm3h6w3+vRf6AHOtVQAbUziGmgspme+31mki1S+/Czhqr4h53L6+IjEV2c2GfMVbo6K9qL69is6PWVTX5O3y/qUEzUBWSCrtsWJ3IEHRdDb0hZdc8na+o4a3dWRlElxJsTr08qHgYXUiMPbmMzV2gTr722tjZGDueFGY8mcRkGkYRO3S9YgAjehmfvAayfDkLMSDPBQjHjLPCtXvwevqq13P1c0EEG7vZfFL3QRXUm+8341MCb6+hT5/qEKiG/Kf4zjwF3L/PBq3Hyfr2xOCt6Nq9UaqwmnNITFS5Kr35ojKZRKG7c8aeyvoo8KiuVaOqfEegapqq7+rmXfExTwErG6/v2Q0+GvBM7zC1auU7Dl8Mzy6d6PdqzyE8r4oCe6RX8Kiw81SFXKHZ791YXTWrPKo1KnuiHCGDN2OLEpka69av4FH5leXJ6lLE4weuxVgbzt9fdwAAAABJRU5ErkJggg==',
+		fontSmall: 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAOoAAAAFCAYAAABLhnAZAAAAAXNSR0IArs4c6QAAAStJREFUWIW9VVEOxSAIk93/zryfR7IQWima8bOkdrWgyFprLXf3lcL/kXG0hvj+ig7O9CuvTAfxGT75v6OleOzwu3XY5bvznnmn57I7906uO1zxg7RU/7v6n8bj7m5mVglWePDNzDr8wBE/40y/iuB1+ZPoXurAJvU8rf8XdVCCnWGFowsdOnkd4aonVk/FP8OrUBv4YT9FEoqgYoqZ7b64Uz9KXnEhqsNUPKn73thzGlVjMD+o+dQHF3lR9NX7xibtDf0q1L562E+3LsWNF0jlM9+TvG7kgLjoQiiT9mZUU55NfqZxy0u1xiZtxWX1VDwx/a72aKKiYC+o+gJ1jU2m1PubddTmPm0Add/gKQ0wyUvxGdhpo7F7gjC0lnG1DoyvnjnzmPWRttrAP2r4svu5dkWcAAAAAElFTkSuQmCC',
+	};
+	// sky.gd: [image, scroll factor] and [image, y, scroll factor, start x]
+	const LAYERS = [['mountains', 0.12], ['castles', 0.25], ['forest', 0.5]];
+	const CLOUDS = [['cloud1', 18, 0.08, 0], ['cloud2', 44, 0.14, 61], ['cloud3', 70, 0.05, 122]];
+	// pixel_font.gd
+	const CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789!:.';
+	const FONTS = {
+		big: { img: 'fontBig', cw: 9, ch: 9, space: 3 },
+		small: { img: 'fontSmall', cw: 6, ch: 5, space: 2 },
+	};
+	const STYLES = {
+		title: { font: 'big', shadow: 2, colors: ['fff4b8', 'fff4b8', 'ffe066', 'ffe066', 'ffc23a', 'ffc23a', 'f59a2a', 'e8742a', 'e8742a'] },
+		small: { font: 'small', shadow: 0, colors: ['fff1d6'] },
+	};
+
+	const scene = document.getElementById('status-scene');
+	const ctx = scene.getContext('2d');
+	const img = {};
+	const glyphs = {};
+	const textCache = {};
+
+	let progress = 0;             // 0..1 of the download
+	let shown = 0;                // what the bar shows, catching up to progress
+	let phase = 'loading';        // loading, starting, done
+	let doneAt = 0;
+	let start = 0;
+	let onFinished = null;
+	let ready = false;
+
+	const snap = (v) => Math.floor(v / STEP) * STEP;
+	const mod = (a, n) => ((a % n) + n) % n;
+
+	function fit() {
+		const s = Math.max(1, Math.floor(Math.min(window.innerWidth / W, window.innerHeight / H)));
+		scene.style.width = (W * s) + 'px';
+		scene.style.height = (H * s) + 'px';
+	}
+
+	function readFont(name) {
+		const f = FONTS[name];
+		const im = img[f.img];
+		const c = document.createElement('canvas');
+		c.width = im.width;
+		c.height = im.height;
+		const g = c.getContext('2d');
+		g.drawImage(im, 0, 0);
+		const px = g.getImageData(0, 0, im.width, im.height).data;
+		const out = {};
+		for (let i = 0; i < CHARS.length; i++) {
+			const rows = [];
+			let width = 0;
+			for (let y = 0; y < f.ch; y++) {
+				const row = [];
+				for (let x = 0; x < f.cw; x++) {
+					const on = px[((y * im.width) + (i * f.cw) + x) * 4 + 3] > 127;
+					row.push(on);
+					if (on) {
+						width = Math.max(width, x + 1);
+					}
+				}
+				rows.push(row);
+			}
+			if (width > 0) {
+				out[CHARS[i]] = rows.map((r) => r.slice(0, width));
+			}
+		}
+		out[' '] = Array.from({ length: f.ch }, () => new Array(f.space).fill(false));
+		glyphs[name] = out;
+	}
+
+	// The same text rendering as pixel_font.gd: gradient fill by row, a 1px
+	// outline, and a drop shadow that extends the outline downwards.
+	function text(s, styleName) {
+		const key = styleName + '|' + s;
+		if (textCache[key]) {
+			return textCache[key];
+		}
+		const style = STYLES[styleName];
+		const font = glyphs[style.font];
+		const gh = FONTS[style.font].ch;
+		const line = [];
+		let tw = 0;
+		for (const ch of s.toUpperCase()) {
+			if (font[ch]) {
+				line.push(font[ch]);
+				tw += font[ch][0].length + 1;
+			}
+		}
+		tw = Math.max(tw - 1, 1);
+		const w = tw + 2;
+		const h = gh + 2 + style.shadow;
+		const lit = Array.from({ length: h }, () => new Array(w).fill(false));
+		let x0 = 1;
+		for (const g of line) {
+			for (let gy = 0; gy < gh; gy++) {
+				for (let gx = 0; gx < g[gy].length; gx++) {
+					if (g[gy][gx]) {
+						lit[gy + 1][x0 + gx] = true;
+					}
+				}
+			}
+			x0 += g[0].length + 1;
+		}
+		const near = (x, y) => {
+			for (let dy = -1 - style.shadow; dy <= 1; dy++) {
+				for (let dx = -1; dx <= 1; dx++) {
+					const nx = x + dx;
+					const ny = y + dy;
+					if (nx >= 0 && ny >= 0 && nx < w && ny < h && lit[ny][nx]) {
+						return true;
+					}
+				}
+			}
+			return false;
+		};
+		const c = document.createElement('canvas');
+		c.width = w;
+		c.height = h;
+		const g = c.getContext('2d');
+		for (let y = 0; y < h; y++) {
+			for (let x = 0; x < w; x++) {
+				if (lit[y][x]) {
+					g.fillStyle = '#' + style.colors[Math.min(Math.max(y - 1, 0), style.colors.length - 1)];
+				} else if (near(x, y)) {
+					g.fillStyle = OUTLINE;
+				} else {
+					continue;
+				}
+				g.fillRect(x, y, 1, 1);
+			}
+		}
+		textCache[key] = c;
+		return c;
+	}
+
+	function centered(s, style, cx, y) {
+		const t = text(s, style);
+		ctx.drawImage(t, cx - Math.floor(t.width / 2), y);
+	}
+
+	function drawTiled(im, offset, y) {
+		let x = -mod(snap(offset), im.width);
+		while (x < W) {
+			ctx.drawImage(im, x, y);
+			x += im.width;
+		}
+	}
+
+	function drawBanner(y) {
+		const b = img.banner;
+		const x = Math.floor(W / 2) - Math.floor(b.width / 2);
+		ctx.fillStyle = ROPE;
+		if (y > 0) {
+			for (const rx of [x + 6, x + b.width - 7]) {
+				ctx.fillRect(rx, 0, 1, y + 1);
+			}
+		}
+		ctx.drawImage(b, x, y);
+		centered('EMBERWING', 'title', Math.floor(W / 2), y + 12);
+	}
+
+	// The loading bar sits where the game later blinks TAP TO FLY.
+	function drawProgress(t) {
+		const bw = 84;
+		const bx = Math.floor((W - bw) / 2);
+		const by = 156;
+		const dots = '...'.slice(0, Math.floor(t * 3) % 4);
+		const label = phase === 'loading' ? 'LOADING' : 'STARTING';
+		const lt = text(label, 'small');
+		const dt = text('...', 'small');
+		const lx = Math.floor(W / 2) - Math.floor((lt.width + dt.width - 2) / 2);
+		ctx.drawImage(lt, lx, by - 10);
+		if (dots) {
+			ctx.drawImage(text(dots, 'small'), lx + lt.width - 1, by - 10);
+		}
+		ctx.fillStyle = OUTLINE;
+		ctx.fillRect(bx - 1, by - 1, bw + 2, 8);
+		ctx.fillStyle = '#3b2a5c';
+		ctx.fillRect(bx, by, bw, 6);
+		const fill = Math.round((bw - 2) * shown);
+		if (fill > 0) {
+			ctx.fillStyle = '#e8742a';
+			ctx.fillRect(bx + 1, by + 1, fill, 4);
+			ctx.fillStyle = '#ffc23a';
+			ctx.fillRect(bx + 1, by + 1, fill, 2);
+			ctx.fillStyle = '#fff4b8';
+			ctx.fillRect(bx + 1, by + 1, fill, 1);
+		}
+	}
+
+	function frame(now) {
+		if (!start) {
+			start = now;
+		}
+		const t = (now - start) / 1000;
+		shown += (progress - shown) * 0.15;
+		if (progress - shown < 0.002) {
+			shown = progress;
+		}
+		const scroll = t * SPEED;
+
+		ctx.clearRect(0, 0, W, H);
+		ctx.drawImage(img.sky, 0, 0);
+		for (const [name, cy, factor, x0] of CLOUDS) {
+			const c = img[name];
+			const span = W + c.width + 20;
+			ctx.drawImage(c, mod(x0 - snap(scroll * factor), span) - c.width, cy);
+		}
+		for (const [name, factor] of LAYERS) {
+			drawTiled(img[name], scroll * factor, 0);
+		}
+		drawTiled(img.ground, scroll, SKY_H);
+
+		// dragon.gd HOVER: a gentle bob, slow wing beat and an occasional blink.
+		const floorY = SKY_H - 9;
+		const y = SKY_H * 0.42 + Math.sin(t * 3) * 4;
+		const shownY = floorY - snap(floorY - y);
+		const f = mod(t, 3.2) < 0.14 ? 5 : WING_CYCLE[Math.floor(t * 10) % WING_CYCLE.length];
+		ctx.drawImage(img.dragon, f * 24, 0, 24, 20, 40 - 12, Math.round(shownY) - 10, 24, 20);
+
+		if (phase === 'done') {
+			// Pull the banner up, as the game does when a run starts, and hand
+			// over to the game, which drops its own banner back in.
+			const k = Math.min((now - doneAt) / 1000 / LIFT_TIME, 1);
+			drawBanner(Math.round(TITLE_Y + (-img.banner.height - 4 - TITLE_Y) * k * k));
+			if (k >= 1) {
+				onFinished();
+				return;
+			}
+		} else {
+			drawBanner(TITLE_Y);
+			drawProgress(t);
+		}
+		requestAnimationFrame(frame);
+	}
+
+	function load() {
+		return Promise.all(Object.entries(ART).map(([name, src]) => new Promise((resolve, reject) => {
+			const im = new Image();
+			im.onload = () => resolve([name, im]);
+			im.onerror = reject;
+			im.src = src;
+		}))).then((loaded) => {
+			for (const [name, im] of loaded) {
+				img[name] = im;
+			}
+			readFont('big');
+			readFont('small');
+			ctx.imageSmoothingEnabled = false;
+			fit();
+			window.addEventListener('resize', fit);
+			ready = true;
+			requestAnimationFrame(frame);
+		});
+	}
+
+	return {
+		start: () => load().catch((err) => console.error('Loading screen art failed:', err)),
+		setProgress(current, total) {
+			if (current > 0 && total > 0) {
+				progress = Math.min(current / total, 1);
+				if (progress >= 1 && phase === 'loading') {
+					phase = 'starting';
+				}
+			}
+		},
+		// Calls back once the banner has lifted away (at once if the
+		// loading screen never got to draw).
+		finish(callback) {
+			if (!ready) {
+				callback();
+				return;
+			}
+			progress = 1;
+			shown = 1;
+			phase = 'done';
+			doneAt = performance.now();
+			onFinished = callback;
+		},
+	};
+}());
+Loader.start();
+		</script>
+
 		<script src="index.js"></script>
 		<script>
-const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":44000,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
+const GODOT_CONFIG = {"args":[],"canvasResizePolicy":2,"emscriptenPoolSize":8,"ensureCrossOriginIsolationHeaders":true,"executable":"index","experimentalVK":false,"fileSizes":{"index.pck":45468,"index.wasm":32012415},"focusCanvas":true,"gdextensionLibs":[],"godotPoolSize":4};
 const GODOT_THREADS_ENABLED = false;
 const engine = new Engine(GODOT_CONFIG);
 
 (function () {
 	const statusOverlay = document.getElementById('status');
-	const statusProgress = document.getElementById('status-progress');
 	const statusNotice = document.getElementById('status-notice');
 
 	let initializing = true;
-	let statusMode = '';
-
-	function setStatusMode(mode) {
-		if (statusMode === mode || !initializing) {
-			return;
-		}
-		if (mode === 'hidden') {
-			statusOverlay.remove();
-			initializing = false;
-			return;
-		}
-		statusOverlay.style.visibility = 'visible';
-		statusProgress.style.display = mode === 'progress' ? 'block' : 'none';
-		statusNotice.style.display = mode === 'notice' ? 'block' : 'none';
-		statusMode = mode;
-	}
-
-	function setStatusNotice(text) {
-		while (statusNotice.lastChild) {
-			statusNotice.removeChild(statusNotice.lastChild);
-		}
-		const lines = text.split('\n');
-		lines.forEach((line) => {
-			statusNotice.appendChild(document.createTextNode(line));
-			statusNotice.appendChild(document.createElement('br'));
-		});
-	}
 
 	function displayFailureNotice(err) {
 		console.error(err);
 		if (err instanceof Error) {
-			setStatusNotice(err.message);
+			statusNotice.textContent = err.message;
 		} else if (typeof err === 'string') {
-			setStatusNotice(err);
+			statusNotice.textContent = err;
 		} else {
-			setStatusNotice('An unknown error occurred.');
+			statusNotice.textContent = 'An unknown error occurred.';
 		}
-		setStatusMode('notice');
+		statusNotice.style.display = 'block';
 		initializing = false;
 	}
 
@@ -198,19 +458,14 @@ const engine = new Engine(GODOT_CONFIG);
 			displayFailureNotice(missingMsg + missing.join('\n'));
 		}
 	} else {
-		setStatusMode('progress');
 		engine.startGame({
 			'onProgress': function (current, total) {
-				if (current > 0 && total > 0) {
-					statusProgress.value = current;
-					statusProgress.max = total;
-				} else {
-					statusProgress.removeAttribute('value');
-					statusProgress.removeAttribute('max');
-				}
+				Loader.setProgress(current, total);
 			},
 		}).then(() => {
-			setStatusMode('hidden');
+			if (initializing) {
+				Loader.finish(() => statusOverlay.remove());
+			}
 		}, displayFailureNotice);
 	}
 }());

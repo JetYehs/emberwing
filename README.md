@@ -90,6 +90,17 @@ godot --headless --export-release "Web" docs/index.html
 Or, in the editor: **Project → Export… → Web → Export Project**, which writes
 to `docs/index.html` by default.
 
+The page uses a custom HTML shell, `web/shell.html`, with a loading screen
+drawn from the game's own art: the sunset scenery scrolling, the dragon
+hovering, and the title banner over a pixel progress bar. The shell inlines
+that art, so after editing any of it, rebuild the shell before exporting:
+
+```sh
+python3 web/build_shell.py
+```
+
+Edit `web/shell.src.html`, not `web/shell.html`, which is generated.
+
 To try it, serve `docs/` with any static web server, for example
 `python3 -m http.server -d docs`, and open the address it prints. Opening
 `index.html` directly from disk won't work, because browsers block WebAssembly
@@ -149,6 +160,9 @@ emberwing/
 │       └── pixel_font.gd   Bitmap text rendering
 ├── docs/                   Exported web build, served by GitHub Pages
 │   └── images/             README art
+├── web/
+│   ├── shell.src.html      HTML page and loading screen for the web build
+│   └── build_shell.py      Inlines the art into shell.html, the shell Godot uses
 ├── export_presets.cfg      Web export preset
 └── project.godot
 ```
