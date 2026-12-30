@@ -1,0 +1,33 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://scripts/main.gd" id="1_main"]
+[ext_resource type="Script" path="res://scripts/sky.gd" id="2_sky"]
+[ext_resource type="Script" path="res://scripts/towers.gd" id="3_towers"]
+[ext_resource type="Script" path="res://scripts/particles.gd" id="4_particles"]
+[ext_resource type="Script" path="res://scripts/dragon.gd" id="5_dragon"]
+[ext_resource type="Script" path="res://scripts/ground.gd" id="6_ground"]
+[ext_resource type="Script" path="res://scripts/menus.gd" id="7_menus"]
+
+[node name="Main" type="Node2D"]
+script = ExtResource("1_main")
+
+[node name="World" type="Node2D" parent="."]
+
+[node name="Sky" type="Node2D" parent="World"]
+script = ExtResource("2_sky")
+
+[node name="Towers" type="Node2D" parent="World"]
+script = ExtResource("3_towers")
+
+[node name="Particles" type="Node2D" parent="World"]
+script = ExtResource("4_particles")
+
+[node name="Dragon" type="Node2D" parent="World"]
+position = Vector2(40, 94)
+script = ExtResource("5_dragon")
+
+[node name="Ground" type="Node2D" parent="World"]
+script = ExtResource("6_ground")
+
+[node name="Menus" type="Node2D" parent="."]
+script = ExtResource("7_menus")
