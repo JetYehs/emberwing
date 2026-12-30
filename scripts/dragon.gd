@@ -18,6 +18,7 @@ const GRAVITY := 540.0
 const FLAP_VELOCITY := -170.0
 const MAX_FALL := 300.0
 const HITBOX := Vector2(12, 10)      # smaller than the sprite, to be forgiving
+const FLOOR_Y := Config.SKY_H - 9.0  # resting height on the ground
 
 # A slight tilt: nose up after a flap, easing nose down while falling.
 const TILT_UP := -12.0
@@ -81,7 +82,13 @@ func die() -> void:
 
 
 func hitbox() -> Rect2:
-	return Rect2(Vector2(Config.PLAYER_X, y) - HITBOX * 0.5, HITBOX)
+	return Rect2(Vector2(Config.PLAYER_X, _shown_y()) - HITBOX * 0.5, HITBOX)
+
+
+## The height the dragon is drawn at: y in SCROLL_STEP jumps, counted up from
+## the ground so it still rests exactly on it.
+func _shown_y() -> float:
+	return FLOOR_Y - Config.snap_scroll(FLOOR_Y - y)
 
 
 ## Advances the dragon; returns true the moment it hits the ground in flight.
@@ -103,7 +110,7 @@ func step(delta: float) -> bool:
 		Mode.DEAD:
 			_fall(delta)
 			tilt = move_toward(tilt, TILT_DOWN, TILT_UP_SPEED * delta)
-	position = Vector2(roundf(Config.PLAYER_X), roundf(y))
+	position = Vector2(roundf(Config.PLAYER_X), _shown_y())
 	queue_redraw()
 	return landed
 
@@ -117,9 +124,8 @@ func _fall(delta: float) -> bool:
 	if y < 6.0:
 		y = 6.0
 		vel = 0.0
-	var floor_y := Config.SKY_H - 9.0
-	if y >= floor_y:
-		y = floor_y
+	if y >= FLOOR_Y:
+		y = FLOOR_Y
 		vel = 0.0
 		return true
 	return false

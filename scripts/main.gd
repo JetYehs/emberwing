@@ -70,7 +70,7 @@ func _on_tap() -> void:
 	match state:
 		State.READY:
 			state = State.PLAYING
-			towers.start()
+			towers.start(ground.scroll)
 			menus.show_screen(Menus.Screen.PLAYING)
 			_flap()
 		State.PLAYING:
@@ -92,7 +92,7 @@ func _process(delta: float) -> void:
 	particles.step(delta, dx)
 	var landed: bool = dragon.step(delta)
 	if state == State.PLAYING:
-		var passed: int = towers.advance(dx, dragon.hitbox().position.x)
+		var passed: int = towers.advance(ground.scroll, dragon.hitbox().position.x)
 		if passed > 0:
 			score += passed
 			menus.score = score

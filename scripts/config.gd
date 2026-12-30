@@ -9,6 +9,21 @@ const SKY_H := H - GROUND_H
 
 const PLAYER_X := 40.0
 
+## Everything that moves (ground, towers, sky layers, clouds, the dragon,
+## particles) moves in jumps of this many pixels instead of one, for a
+## choppier, chunkier look.
+const SCROLL_STEP := 3.0
+
+
+## Snaps a scroll distance down to a whole number of SCROLL_STEP jumps.
+static func snap_scroll(v: float) -> float:
+	return floorf(v / SCROLL_STEP) * SCROLL_STEP
+
+
+## Snaps a screen position to the SCROLL_STEP grid.
+static func snap_pos(p: Vector2) -> Vector2:
+	return (p / SCROLL_STEP).floor() * SCROLL_STEP
+
 
 ## Loads a PNG from the assets folder as an Image, for art that is processed
 ## at startup (rotated, flipped, cut into glyphs).

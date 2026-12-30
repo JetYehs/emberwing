@@ -42,15 +42,15 @@ func _draw() -> void:
 	for i in _clouds.size():
 		var tex := _clouds[i]
 		var span := Config.W + tex.get_width() + 20.0
-		var x := fposmod(CLOUDS[i][3] - scroll * CLOUDS[i][2], span) - tex.get_width()
-		draw_texture(tex, Vector2(roundf(x), CLOUDS[i][1]))
+		var x := fposmod(CLOUDS[i][3] - Config.snap_scroll(scroll * CLOUDS[i][2]), span) - tex.get_width()
+		draw_texture(tex, Vector2(x, CLOUDS[i][1]))
 	for i in _layers.size():
 		_draw_tiled(_layers[i], scroll * LAYERS[i][1])
 
 
 func _draw_tiled(tex: Texture2D, offset: float) -> void:
 	var w := tex.get_width()
-	var x := -floorf(fposmod(offset, w))
+	var x := -fposmod(Config.snap_scroll(offset), w)
 	while x < Config.W:
 		draw_texture(tex, Vector2(x, 0))
 		x += w

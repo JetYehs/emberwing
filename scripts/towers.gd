@@ -13,7 +13,11 @@ const SPACING := 86.0            # horizontal distance between tower pairs
 const EDGE_MARGIN := 26.0        # keep gaps this far from the top and ground
 const MAX_GAP_SHIFT := 70.0      # how far one gap can move from the last
 
+## Each tower's "x" is a whole-pixel position along the ground, not on
+## screen. Its screen x is that minus the ground's snapped scroll, so towers
+## and ground step on exactly the same frames and never slide apart.
 var _towers: Array[Dictionary] = []
+var _scroll := 0.0
 var _rng := RandomNumberGenerator.new()
 var _body: Texture2D
 var _body_flipped: Texture2D
@@ -44,29 +48,41 @@ func clear() -> void:
 	queue_redraw()
 
 
-func start() -> void:
-	_spawn(Config.W + 40.0)
+## scroll is the ground's scroll, so the towers stay locked to it.
+func start(scroll: float) -> void:
+	_scroll = scroll
+	_spawn(_offset() + Config.W + 40.0)
 
 
-## Scrolls the towers by dx; returns how many were passed this step. A tower
-## counts once its right edge, battlements included, is left of clear_x (the
-## left edge of the dragon's hitbox), so it can no longer be hit.
-func advance(dx: float, clear_x: float) -> int:
+## Scrolls the towers to match the ground's scroll; returns how many were
+## passed this step. A tower counts once its right edge, battlements included,
+## is left of clear_x (the left edge of the dragon's hitbox), so it can no
+## longer be hit.
+func advance(scroll: float, clear_x: float) -> int:
+	_scroll = scroll
 	var passed := 0
 	var overhang := (_cap_w - _body_w) / 2
 	for c in _towers:
-		c["x"] = float(c["x"]) - dx
-		if not c["scored"] and roundf(c["x"]) - overhang + _cap_w <= clear_x:
+		if not c["scored"] and _screen_x(c) - overhang + _cap_w <= clear_x:
 			c["scored"] = true
 			passed += 1
-	while not _towers.is_empty() and float(_towers[0]["x"]) < -_cap_w:
+	while not _towers.is_empty() and _screen_x(_towers[0]) < -_cap_w:
 		_towers.pop_front()
 	if not _towers.is_empty():
-		var last_x: float = _towers.back()["x"]
-		if last_x < Config.W - SPACING + _cap_w:
-			_spawn(last_x + SPACING)
+		var last: Dictionary = _towers.back()
+		if _screen_x(last) < Config.W - SPACING + _cap_w:
+			_spawn(float(last["x"]) + SPACING)
 	queue_redraw()
 	return passed
+
+
+## The ground's scroll, snapped the same way ground.gd does.
+func _offset() -> float:
+	return Config.snap_scroll(_scroll)
+
+
+func _screen_x(c: Dictionary) -> float:
+	return float(c["x"]) - _offset()
 
 
 func hits(box: Rect2) -> bool:
@@ -84,12 +100,12 @@ func _spawn(x: float) -> void:
 	if not _towers.is_empty():
 		var prev: float = _towers.back()["gap_y"]
 		gy = clampf(gy, prev - MAX_GAP_SHIFT, prev + MAX_GAP_SHIFT)
-	_towers.append({"x": x, "gap_y": gy, "scored": false})
+	_towers.append({"x": roundf(x), "gap_y": gy, "scored": false})
 
 
 func _edges(c: Dictionary) -> Vector3:
 	# x, bottom of the top tower, top of the bottom tower; whole pixels.
-	return Vector3(roundf(c["x"]), roundf(c["gap_y"] - GAP * 0.5), roundf(c["gap_y"] + GAP * 0.5))
+	return Vector3(_screen_x(c), roundf(c["gap_y"] - GAP * 0.5), roundf(c["gap_y"] + GAP * 0.5))
 
 
 func _rects(c: Dictionary) -> Array[Rect2]:

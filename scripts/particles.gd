@@ -3,6 +3,8 @@ extends Node2D
 ## dragon's mouth. They shrink from 2px to 1px instead of fading, to stay
 ## crisp pixels.
 
+const Config := preload("res://scripts/config.gd")
+
 const CREAM := Color("fff1d6")
 const EMBERS := [Color("ffd35c"), Color("f3703c")]
 
@@ -41,4 +43,4 @@ func _emit(p: Vector2, v: Vector2, life: float, color: Color) -> void:
 func _draw() -> void:
 	for p in _parts:
 		var size := 2.0 if p["life"] / p["max"] > 0.5 else 1.0
-		draw_rect(Rect2(p["p"].round(), Vector2(size, size)), p["color"])
+		draw_rect(Rect2(Config.snap_pos(p["p"]), Vector2(size, size)), p["color"])

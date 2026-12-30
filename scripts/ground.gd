@@ -15,7 +15,7 @@ func advance(dx: float) -> void:
 
 func _draw() -> void:
 	var w := TILE.get_width()
-	var x := -floorf(fposmod(scroll, w))
+	var x := -fposmod(Config.snap_scroll(scroll), w)
 	while x < Config.W:
 		draw_texture(TILE, Vector2(x, Config.SKY_H))
 		x += w
